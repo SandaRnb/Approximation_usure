@@ -1,0 +1,1038 @@
+================================================================================
+ PROJET USINE PLASTIQUE - FLUX DES DONNEES ET LOGIQUE DES CALCULS
+================================================================================
+
+Ce document explique le chemin complet des donnees depuis les fichiers CSV
+jusqu'aux resultats affiches ou sauvegardes. Il complete la documentation des
+modules et le MCD/MLD en decrivant la logique de traitement.
+
+Flux general :
+
+    data/*.csv
+        -> DataLoader
+        -> objets metier dans models/
+        -> Statistics
+        -> Simulator / RungeKutta
+        -> Graphs
+        -> affichage ecran ou fichier output/graphs/*.png
+
+
+================================================================================
+1. SOURCES DE DONNEES
+================================================================================
+
+Les donnees d'entree sont stockees dans le dossier data/. Chaque fichier CSV
+correspond soit a une entite metier, soit a une table d'association.
+
+Fichiers principaux :
+
+    machines.csv
+        Machines de production.
+        Champs utilises :
+            id_machine, nom_machine, type_machine, capacite_production,
+            taux_usure, alpha, beta, id_operateur
+
+    production.csv
+        Sessions ou lignes de production.
+        Champs utilises :
+            id_production, id_produit, date, quantite_produit
+
+    maintenance.csv
+        Interventions de maintenance.
+        Champs utilises :
+            id_maintenance, id_machine, date, type_intervention
+
+    stock.csv
+        Articles disponibles en stock.
+        Champs utilises :
+            id_stock, nom_article, type_article, quantite
+
+    operateurs.csv
+        Operateurs qui pilotent les machines.
+        Champs utilises :
+            id_operateur, nom, poste
+
+    produits.csv
+        Produits fabriques ou commandes.
+        Champs utilises :
+            id_produit, nom_produit, type_produit
+
+    commandes.csv
+        Commandes clients.
+        Champs utilises :
+            id_commande, date
+
+Tables d'association :
+
+    realiser.csv
+        Lie une production aux machines qui l'ont realisee.
+        Champs utilises :
+            id_realisation, id_production, id_machine
+
+    composer.csv
+        Detaille les produits et quantites contenus dans chaque commande.
+        Champs utilises :
+            id_ligne, id_commande, id_produit, quantite
+
+    stocker_dans.csv
+        Lie les pieces ou articles de stock aux machines.
+        Champs utilises :
+            id_liaison, id_machine, id_stock, quantite_reservee
+
+
+================================================================================
+2. CHARGEMENT DES DONNEES
+================================================================================
+
+Le chargement est gere par services/data_loader.py.
+
+Etapes :
+
+    1. DataLoader recoit le chemin du dossier data/ (par defaut : "data").
+    2. Pour chaque CSV, pandas.read_csv lit le fichier.
+    3. Chaque ligne du DataFrame est transformee en dictionnaire.
+    4. Chaque dictionnaire est converti en objet metier via from_dict().
+    5. load_all() retourne un dictionnaire contenant toutes les listes d'objets.
+
+Structure retournee par load_all() :
+
+    {
+        "machines": list[Machine],
+        "stock": list[Stock],
+        "produits": list[Produit],
+        "operateurs": list[Operateur],
+        "productions": list[Production],
+        "maintenances": list[Maintenance],
+        "commandes": list[Commande],
+        "realisations": list[Realiser],
+        "stocker_dans": list[StockerDans],
+        "compositions": list[Composer]
+    }
+
+Role des modeles :
+
+    Les classes du dossier models/ imposent les types de donnees attendus.
+    Exemple : id_machine est converti en int, capacite_production en float,
+    quantite_produit en int, date en chaine "YYYY-MM-DD".
+
+
+================================================================================
+3. INDEXATION ET RELATIONS LOGIQUES
+================================================================================
+
+La classe Statistics recoit les listes d'objets produites par DataLoader.
+Elle construit ensuite des index pour faciliter les calculs.
+
+Index des productions par identifiant :
+
+    self._productions_par_id = {
+        id_production: Production
+    }
+
+Cet index permet de retrouver rapidement la production liee a une ligne de
+realiser.csv.
+
+Index des machines par production :
+
+    realiser.csv
+        id_production -> id_machine
+
+    devient :
+
+    {
+        id_production: [id_machine_1, id_machine_2, ...]
+    }
+
+Cet index est utilise par :
+
+    machines_de_production(id_production)
+        retourne les machines impliquees dans une production.
+
+    productions_de_machine(id_machine)
+        retourne toutes les productions realisees par une machine.
+
+Relations importantes :
+
+    Machine -> Production
+        via realiser.csv
+
+    Production -> Produit
+        via production.id_produit
+
+    Commande -> Produit
+        via composer.csv
+
+    Machine -> Maintenance
+        via maintenance.id_machine
+
+    Machine -> Stock
+        via stocker_dans.csv
+
+    Machine -> Operateur
+        via machine.id_operateur
+
+
+================================================================================
+4. CALCUL DE LA PERIODE D'ANALYSE
+================================================================================
+
+Les dates sont au format texte "YYYY-MM-DD". Statistics les convertit en objets
+date avec :
+
+    datetime.strptime(value, "%Y-%m-%d").date()
+
+Periode globale :
+
+    dates_periode()
+
+    1. Recupere les dates des productions.
+    2. Ajoute les dates des commandes.
+    3. Ajoute les dates des maintenances.
+    4. Retourne :
+           date_debut = date minimale
+           date_fin   = date maximale
+
+Nombre de jours global :
+
+    nb_jours_periode() = max((date_fin - date_debut).days, 1)
+
+Le max(..., 1) evite une division par zero si toutes les donnees sont sur une
+seule date ou si la periode est vide.
+
+Periode par machine :
+
+    dates_periode_machine(id_machine)
+
+    1. Recupere les productions liees a la machine via realiser.csv.
+    2. Prend la date minimale et la date maximale de ces productions.
+    3. Si la machine n'a aucune production, utilise la periode globale.
+
+Nombre de jours par machine :
+
+    nb_jours_machine(id_machine) =
+        max((date_fin_machine - date_debut_machine).days, 1)
+
+
+================================================================================
+5. CALCULS STATISTIQUES
+================================================================================
+
+5.1 Production par date
+-----------------------
+
+Methode :
+
+    production_par_date()
+
+Logique :
+
+    Pour chaque Production :
+        totaux[production.date] += production.quantite_produit
+
+Resultat :
+
+    {
+        "YYYY-MM-DD": quantite_totale_produite_ce_jour
+    }
+
+
+5.2 Production par mois
+-----------------------
+
+Methode :
+
+    production_par_mois()
+
+Logique :
+
+    mois = production.date[:7]
+    totaux[mois] += production.quantite_produit
+
+Exemple :
+
+    "2026-01-15" -> "2026-01"
+
+Resultat :
+
+    {
+        "YYYY-MM": quantite_totale_produite_ce_mois
+    }
+
+
+5.3 Production par machine
+--------------------------
+
+Methode :
+
+    production_totale_par_machine()
+
+Logique :
+
+    Pour chaque ligne de realiser.csv :
+        1. Recuperer id_machine.
+        2. Recuperer id_production.
+        3. Retrouver la Production correspondante.
+        4. Ajouter production.quantite_produit au total de la machine.
+
+Formule :
+
+    production_totale(machine M) =
+        somme des quantite_produit des productions liees a M
+
+Resultat :
+
+    {
+        id_machine: quantite_totale
+    }
+
+
+5.4 Production moyenne par machine
+----------------------------------
+
+Methode :
+
+    production_moyenne_par_machine()
+
+Logique :
+
+    total_machine = production_totale_par_machine()[id_machine]
+    nombre_productions_machine = nombre de lignes realiser pour cette machine
+
+Formule :
+
+    moyenne_machine =
+        total_machine / nombre_productions_machine
+
+
+5.5 Production par produit
+--------------------------
+
+Methode :
+
+    production_par_produit()
+
+Logique :
+
+    Pour chaque Production :
+        totaux[production.id_produit] += production.quantite_produit
+
+Resultat :
+
+    {
+        id_produit: quantite_totale_produite
+    }
+
+
+5.6 Commandes par date
+----------------------
+
+Methode :
+
+    commandes_par_date()
+
+Logique :
+
+    1. Construire un index :
+
+           dates_commandes = {
+               id_commande: date_commande
+           }
+
+    2. Parcourir composer.csv.
+    3. Pour chaque ligne de commande :
+
+           date = dates_commandes[id_commande]
+           totaux[date] += quantite
+
+Resultat :
+
+    {
+        "YYYY-MM-DD": quantite_totale_commandee_ce_jour
+    }
+
+
+5.7 Commandes par mois
+----------------------
+
+Methode :
+
+    commandes_par_mois()
+
+Logique :
+
+    Comme commandes_par_date(), mais la date est ramenee au mois :
+
+        mois = date_commande[:7]
+
+Resultat :
+
+    {
+        "YYYY-MM": quantite_totale_commandee_ce_mois
+    }
+
+
+5.8 Commandes par produit
+-------------------------
+
+Methode :
+
+    commandes_par_produit()
+
+Logique :
+
+    Pour chaque ligne Composer :
+        totaux[id_produit] += quantite
+
+Resultat :
+
+    {
+        id_produit: quantite_totale_commandee
+    }
+
+
+5.9 Ecart commandes - production
+--------------------------------
+
+Methode :
+
+    ecart_commande_production()
+
+Logique :
+
+    commandes = commandes_par_produit()
+    productions = production_par_produit()
+    ids = ensemble de tous les id_produit presents dans commandes ou productions
+
+Formule :
+
+    ecart(id_produit) =
+        quantite_commandee(id_produit) - quantite_produite(id_produit)
+
+Interpretation :
+
+    ecart > 0
+        La demande est superieure a la production.
+
+    ecart = 0
+        La production couvre exactement les commandes.
+
+    ecart < 0
+        La production est superieure aux commandes.
+
+
+5.10 Maintenances
+-----------------
+
+Maintenances par mois :
+
+    maintenances_par_mois()
+
+    mois = maintenance.date[:7]
+    totaux[mois] += 1
+
+Maintenances par machine :
+
+    maintenances_par_machine()
+
+    totaux[maintenance.id_machine] += 1
+
+Maintenances par type :
+
+    maintenances_par_type()
+
+    totaux[maintenance.type_intervention] += 1
+
+
+5.11 Stock
+----------
+
+Stock par type :
+
+    stock_par_type()
+
+    Pour chaque article Stock :
+        totaux[article.type_article] += article.quantite
+
+Stock reserve par machine :
+
+    stock_par_machine(id_machine)
+
+    Pour chaque ligne StockerDans :
+        si liaison.id_machine == id_machine :
+            totaux[liaison.id_stock] += liaison.quantite_reservee
+
+
+5.12 Operateurs
+---------------
+
+Machines par operateur :
+
+    machines_par_operateur()
+
+    Pour chaque Machine :
+        index[machine.id_operateur].append(machine.id_machine)
+
+
+5.13 Resume global
+------------------
+
+Methode :
+
+    resume_global()
+
+Indicateurs retournes :
+
+    nb_machines
+    nb_productions
+    nb_maintenances
+    nb_realisations
+    nb_compositions
+    production_totale
+    commandes_totales
+    stock_total
+    usure_moyenne
+
+Formules :
+
+    production_totale =
+        somme de production.quantite_produit
+
+    commandes_totales =
+        somme de composer.quantite
+
+    stock_total =
+        somme de stock.quantite
+
+    usure_moyenne =
+        somme des machine.taux_usure / nombre de machines
+
+
+================================================================================
+6. LOGIQUE DE SIMULATION DE L'USURE
+================================================================================
+
+La simulation de l'usure est geree par :
+
+    services/simulator.py
+    algorithms/Rungekutta.py
+
+Objectif :
+
+    Estimer l'evolution du taux d'usure d'une machine sur une periode donnee.
+
+Equation differentielle utilisee :
+
+    dU/dt = alpha * cadence + beta * U
+
+Avec :
+
+    U
+        taux d'usure courant
+
+    t
+        temps, exprime en jours dans les graphiques
+
+    alpha
+        coefficient lie a l'effet direct de la cadence sur l'usure
+
+    beta
+        coefficient d'amplification lie a l'usure deja presente
+
+    cadence
+        quantite moyenne produite par jour pour la machine
+
+
+6.1 Cadence journaliere d'une machine
+-------------------------------------
+
+Methode :
+
+    cadence_journaliere_machine(id_machine)
+
+Logique :
+
+    total = somme des quantite_produit des productions de la machine
+    nb_jours = nb_jours_machine(id_machine)
+
+Formule :
+
+    cadence_journaliere = total / nb_jours
+
+Cette cadence est utilisee dans la simulation d'usure pour que l'usure depende
+de l'activite reelle observee sur la periode.
+
+
+6.2 Adaptation des coefficients d'usure
+---------------------------------------
+
+Methode :
+
+    coefficients_usure_journaliers(machine, reference_jours=10.0)
+
+Logique :
+
+    Les coefficients alpha et beta stockes dans machines.csv sont adaptes a la
+    duree observee pour la machine.
+
+Formule :
+
+    nb_jours = nb_jours_machine(machine.id_machine)
+    facteur = reference_jours / nb_jours
+
+    alpha_journalier = machine.alpha * facteur
+    beta_journalier  = machine.beta  * facteur
+
+But :
+
+    Ramener les coefficients a une echelle compatible avec la periode simulee,
+    afin d'eviter une progression trop forte ou trop faible lorsque la periode
+    d'observation change.
+
+
+6.3 Methode de Runge-Kutta d'ordre 4
+------------------------------------
+
+Classe :
+
+    RungeKutta
+
+Parametres :
+
+    a
+        temps initial, generalement 0
+
+    b
+        temps final
+
+    h
+        pas de temps
+
+    alpha_systeme
+        coefficient alpha utilise par l'equation
+
+    beta_systeme
+        coefficient beta utilise par l'equation
+
+Nombre d'iterations :
+
+    N = round((b - a) / h)
+
+Fonction derivee :
+
+    f(U, cadence) = alpha * cadence + beta * U
+
+Iteration Runge-Kutta :
+
+    k1 = h * f(U, cadence)
+    k2 = h * f(U + k1 / 2, cadence)
+    k3 = h * f(U + k2 / 2, cadence)
+    k4 = h * f(U + k3, cadence)
+
+    U_suivant = U + (1 / 6) * (k1 + 2*k2 + 2*k3 + k4)
+
+Resultat :
+
+    Apres N iterations, calculer_usure() retourne le taux d'usure final estime.
+
+
+6.4 Simulation d'une valeur finale
+----------------------------------
+
+Methode :
+
+    Simulator.simuler_usure_finale(machine, temps_final, cadence, alpha, beta)
+
+Flux :
+
+    1. Determiner la cadence :
+           cadence fournie si elle existe,
+           sinon machine.capacite_production.
+
+    2. Determiner alpha et beta :
+           valeurs fournies si elles existent,
+           sinon machine.alpha et machine.beta.
+
+    3. Creer RungeKutta(0, temps_final, pas, alpha, beta).
+
+    4. Lancer calculer_usure(machine.taux_usure, cadence).
+
+    5. Retourner l'usure finale.
+
+
+6.5 Simulation d'une courbe d'evolution
+---------------------------------------
+
+Methode :
+
+    Simulator.simuler_evolution_usure(...)
+
+Flux :
+
+    1. Initialiser :
+           temps = [0]
+           usures = [machine.taux_usure]
+
+    2. Appliquer Runge-Kutta a chaque pas.
+
+    3. Ajouter a chaque iteration :
+           temps courant
+           usure courante
+
+    4. Retourner :
+           list[temps], list[usures]
+
+Cette methode sert a tracer la courbe de l'approximation numerique.
+
+
+6.6 Solution exacte
+-------------------
+
+Methode :
+
+    Simulator.usure_exacte(...)
+
+Equation :
+
+    dU/dt = alpha * cadence + beta * U
+
+Cas beta = 0 :
+
+    U(t) = U0 + alpha * cadence * t
+
+Cas beta != 0 :
+
+    U(t) =
+        (U0 + alpha * cadence / beta) * exp(beta * t)
+        - alpha * cadence / beta
+
+Utilisation :
+
+    La solution exacte sert de reference pour comparer la courbe Runge-Kutta et verifier
+    visuellement la qualite de l'approximation.
+
+
+6.7 Erreur d'approximation
+--------------------------
+
+Methode :
+
+    Simulator.erreur_approximation(machine, temps_final, cadence)
+
+Logique :
+
+    1. Calculer la courbe Runge-Kutta.
+    2. Pour chaque temps t :
+           erreur = abs(usure_Runge-Kutta(t) - usure_exacte(t))
+
+Resultat :
+
+    list[temps], list[erreurs]
+
+
+================================================================================
+7. PARAMETRES UTILISES PAR LES GRAPHIQUES
+================================================================================
+
+La classe visualization/graphs.py transforme les statistiques et simulations en
+figures Matplotlib.
+
+Pour une machine, Graphs calcule les parametres suivants :
+
+    _parametres_usure_machine(machine)
+
+Resultat :
+
+    {
+        "date_debut": date_debut_machine,
+        "date_fin": date_fin_machine,
+        "nb_jours": nb_jours_machine,
+        "cadence": cadence_journaliere_machine,
+        "alpha": alpha_journalier,
+        "beta": beta_journalier,
+        "pas": pas_graphique
+    }
+
+Calcul du pas graphique :
+
+    pas = max(1.0, round(nb_jours / 15, 1))
+
+But :
+
+    Obtenir environ 15 points Runge-Kutta sur la periode, tout en gardant un pas minimum
+    de 1 jour pour les periodes courtes.
+
+
+================================================================================
+8. GENERATION DE LA COURBE D'USURE
+================================================================================
+
+Methode :
+
+    Graphs.courbe_approximation_usure(machine, cadence=None)
+
+Flux detaille :
+
+    1. Recuperer les parametres de la machine :
+           periode, nb_jours, cadence, alpha, beta, pas.
+
+    2. Si une cadence est fournie en argument, elle remplace la cadence calculee.
+
+    3. Configurer temporairement le pas du simulateur.
+
+    4. Calculer la courbe Runge-Kutta :
+
+           temps_rk, usures_rk =
+               simulator.simuler_evolution_usure(...)
+
+    5. Calculer la solution exacte :
+
+           temps_exact, usures_exact =
+               simulator.evolution_usure_exacte(...)
+
+    6. Convertir les temps numeriques en dates :
+
+           date = date_debut + nombre_de_jours
+
+    7. Tracer deux courbes :
+
+           - solution exacte
+           - approximation Runge-Kutta
+
+    8. Ajouter titre, labels, legende, grille et formatage des dates.
+
+    9. Retourner l'objet Figure Matplotlib.
+
+Resultat :
+
+    Une figure contenant l'evolution de l'usure de la machine sur sa periode
+    de production.
+
+
+================================================================================
+9. AUTRES GRAPHIQUES DISPONIBLES
+================================================================================
+
+production_par_machine()
+
+    Donnees :
+        Statistics.production_totale_par_machine()
+
+    Resultat :
+        Diagramme en barres des quantites produites par machine.
+
+
+production_par_date()
+
+    Donnees :
+        Statistics.production_par_mois()
+
+    Resultat :
+        Courbe de production mensuelle.
+
+
+commandes_par_date()
+
+    Donnees :
+        Statistics.commandes_par_mois()
+
+    Resultat :
+        Courbe de commandes mensuelles.
+
+
+maintenances_par_type()
+
+    Donnees :
+        Statistics.maintenances_par_type()
+
+    Resultat :
+        Diagramme en barres des interventions par type.
+
+
+maintenances_par_mois()
+
+    Donnees :
+        Statistics.maintenances_par_mois()
+
+    Resultat :
+        Diagramme en barres des interventions par mois.
+
+
+stock_par_type()
+
+    Donnees :
+        Statistics.stock_par_type()
+
+    Resultat :
+        Diagramme circulaire de repartition du stock.
+
+
+comparer_usure_machines()
+
+    Donnees :
+        - periode globale
+        - cadence journaliere de chaque machine
+        - coefficients d'usure ajustes de chaque machine
+
+    Calcul :
+        Simulator.comparer_machines()
+
+    Resultat :
+        Diagramme en barres de l'usure finale simulee par machine.
+
+
+ecart_commande_production()
+
+    Donnees :
+        Statistics.ecart_commande_production()
+
+    Resultat :
+        Diagramme en barres par produit.
+        Les valeurs positives indiquent une production insuffisante par rapport
+        aux commandes.
+
+
+================================================================================
+10. EXECUTION DEPUIS main.py
+================================================================================
+
+main.py orchestre le cas d'usage principal : generer la courbe d'approximation
+de l'usure pour la premiere machine chargee.
+
+Flux :
+
+    1. Lire les arguments de la ligne de commande.
+
+    2. Charger les donnees :
+
+           data = DataLoader().load_all()
+
+    3. Creer les statistiques :
+
+           stats = Statistics(**data)
+
+    4. Creer les graphiques :
+
+           graphs = Graphs(stats, Simulator())
+
+    5. Selectionner la premiere machine :
+
+           machine = data["machines"][0]
+
+    6. Calculer les parametres d'usure :
+
+           params = graphs._parametres_usure_machine(machine)
+
+    7. Ajuster le pas du simulateur :
+
+           graphs.simulator.pas = params["pas"]
+
+    8. Generer la figure :
+
+           fig = graphs.courbe_approximation_usure(machine)
+
+    9. Selon l'option :
+
+           python main.py
+               affiche le graphique avec plt.show()
+
+           python main.py --save
+               sauvegarde le graphique dans :
+               output/graphs/approximation_usure.png
+
+
+================================================================================
+11. EXEMPLE DE FLUX COMPLET POUR L'USURE
+================================================================================
+
+Exemple logique pour une machine M :
+
+    1. Lire machines.csv :
+           M contient taux_usure initial, alpha, beta, capacite_production.
+
+    2. Lire realiser.csv :
+           trouver les id_production liees a M.
+
+    3. Lire production.csv :
+           recuperer les dates et quantites des productions de M.
+
+    4. Calculer la periode :
+           date_debut = premiere date de production de M
+           date_fin   = derniere date de production de M
+           nb_jours   = date_fin - date_debut
+
+    5. Calculer la cadence :
+           cadence = total produit par M / nb_jours
+
+    6. Ajuster alpha et beta :
+           facteur = 10 / nb_jours
+           alpha_j = alpha * facteur
+           beta_j  = beta  * facteur
+
+    7. Simuler l'usure :
+           dU/dt = alpha_j * cadence + beta_j * U
+           methode Runge-Kutta entre t=0 et t=nb_jours
+
+    8. Calculer aussi la solution exacte :
+           sert de comparaison.
+
+    9. Convertir les temps en dates :
+           t=0 correspond a date_debut.
+
+    10. Tracer le graphique :
+           courbe exacte + points Runge-Kutta.
+
+    11. Afficher ou sauvegarder le resultat.
+
+
+================================================================================
+12. SORTIES DU SYSTEME
+================================================================================
+
+Sorties visuelles :
+
+    Figures Matplotlib affichees a l'ecran.
+
+Sorties fichier :
+
+    output/graphs/approximation_usure.png
+        genere par :
+            python main.py --save
+
+Autres graphiques possibles :
+
+    Les methodes de Graphs retournent des objets Figure. Elles peuvent etre
+    affichees avec Graphs.afficher(fig) ou sauvegardees avec :
+
+        Graphs.sauvegarder(fig, chemin)
+
+
+================================================================================
+13. POINTS A SURVEILLER
+================================================================================
+
+Dates :
+
+    Les calculs supposent que toutes les dates sont au format "YYYY-MM-DD".
+
+Integrite des identifiants :
+
+    realiser.csv doit referencer des id_production existants dans production.csv.
+    composer.csv doit referencer des id_commande et id_produit existants.
+    stocker_dans.csv doit referencer des id_machine et id_stock existants.
+
+Periodes courtes :
+
+    Le code force au minimum 1 jour pour eviter les divisions par zero.
+
+Unites :
+
+    Les cadences sont interpretees en pieces par jour.
+    Le temps de simulation est interprete en jours dans les graphiques.
+
+Interpretation de l'usure :
+
+    Le taux d'usure est une valeur numerique simulee. Le code ne plafonne pas
+    automatiquement cette valeur a 1 ou 100 ; l'interpretation depend donc de
+    l'echelle choisie dans les donnees.
+
+

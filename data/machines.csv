@@ -1,0 +1,7 @@
+id_machine,nom_machine,type_machine,capacite_production,taux_usure,alpha,beta,id_operateur
+1,Presse_Injecteuse_A,Injection,120,0.15,0.0025,0.018,1
+2,Presse_Injecteuse_B,Injection,115,0.28,0.003,0.022,1
+3,Coupeuse_Plastique,Coupe,100,0.12,0.0018,0.015,2
+4,Machine_Assemblage,Assemblage,90,0.35,0.002,0.025,3
+5,Emballeuse,Emballage,110,0.08,0.0012,0.01,4
+6,Extrudeuse_PEHD,Extrusion,130,0.22,0.0028,0.02,5

@@ -1,0 +1,446 @@
+================================================================================
+  PROJET USINE PLASTIQUE — BIBLIOTHÈQUES PYTHON UTILISÉES
+================================================================================
+
+Ce document explique les bibliothèques Python employées dans le projet : à quoi
+elles servent, où elles sont utilisées dans le code, et comment elles
+s'installent.
+
+Pour installer toutes les dépendances :
+
+    pip install -r requirements.txt
+
+
+================================================================================
+1. VUE D'ENSEMBLE
+================================================================================
+
+Le projet utilise deux types de bibliothèques :
+
+    A) Bibliothèques standard Python (incluses avec Python, rien à installer)
+    B) Bibliothèques externes (installées via pip, listées dans requirements.txt)
+
+Répartition dans le code du projet :
+
+    ┌──────────────────┬─────────────────────────────────────────────┐
+    │ Bibliothèque     │ Rôle principal dans le projet               │
+    ├──────────────────┼─────────────────────────────────────────────┤
+    │ pandas           │ Lecture des fichiers CSV                    │
+    │ numpy            │ Calculs numériques (simulation)             │
+    │ matplotlib       │ Création et affichage des graphiques        │
+    │ argparse         │ Options en ligne de commande (main.py)      │
+    │ pathlib          │ Gestion des chemins de fichiers             │
+    │ datetime         │ Manipulation des dates                      │
+    │ collections      │ Agrégation de données (defaultdict)         │
+    │ math             │ Fonctions mathématiques (exp, etc.)         │
+    │ csv / random     │ Génération de données (script utilitaire)   │
+    └──────────────────┴─────────────────────────────────────────────┘
+
+
+================================================================================
+2. BIBLIOTHÈQUES EXTERNES — UTILISÉES DIRECTEMENT DANS LE CODE
+================================================================================
+
+--------------------------------------------------------------------------------
+2.1. pandas
+--------------------------------------------------------------------------------
+
+Site officiel : https://pandas.pydata.org/
+Installé via : pip install pandas
+
+Rôle
+----
+pandas est la bibliothèque de manipulation de données tabulaires. Elle permet
+de lire, filtrer et transformer des tableaux de données (comme des feuilles
+Excel ou des fichiers CSV).
+
+Utilisation dans le projet
+--------------------------
+Fichier : services/data_loader.py
+
+    import pandas as pd
+
+    df = pd.read_csv("data/machines.csv")
+    lignes = df.to_dict("records")
+
+Étapes :
+    1. pd.read_csv() lit un fichier CSV et le charge dans un DataFrame
+       (tableau pandas avec colonnes nommées)
+    2. .to_dict("records") convertit chaque ligne en dictionnaire Python
+    3. Chaque dictionnaire est passé à Machine.from_dict(), Production.from_dict(),
+       etc. pour créer des objets métier
+
+Fichiers CSV lus avec pandas :
+    - machines.csv, production.csv, maintenance.csv
+    - stock.csv, operateurs.csv, produits.csv, commandes.csv
+
+Pourquoi pandas ?
+-----------------
+    - Lecture simple des CSV en une ligne
+    - Gestion automatique des en-têtes de colonnes
+    - Format idéal pour convertir des lignes CSV en objets Python
+
+Aussi utilisé dans : test.py (test rapide de lecture CSV)
+
+
+--------------------------------------------------------------------------------
+2.2. numpy
+--------------------------------------------------------------------------------
+
+Site officiel : https://numpy.org/
+Installé via : pip install numpy
+
+Rôle
+----
+numpy (Numerical Python) fournit des tableaux numériques et des fonctions de
+calcul scientifique rapides. C'est la base de nombreuses bibliothèques
+scientifiques en Python.
+
+Utilisation dans le projet
+--------------------------
+Fichier : services/simulator.py
+
+    import numpy as np
+
+    temps = np.linspace(0, temps_final, nb_points)
+    usures = [self.usure_exacte(t, ...) for t in temps]
+
+Étapes :
+    1. np.linspace(0, temps_final, 200) crée 200 points régulièrement espacés
+       entre 0 et la fin de la période (en jours)
+    2. Ces points servent à tracer la courbe de la solution exacte de l'équation
+       différentielle d'usure
+
+Pourquoi numpy ?
+----------------
+    - Génération efficace de suites de nombres pour les graphiques
+    - Calculs numériques optimisés
+    - Utilisé en interne par matplotlib
+
+
+--------------------------------------------------------------------------------
+2.3. matplotlib
+--------------------------------------------------------------------------------
+
+Site officiel : https://matplotlib.org/
+Installé via : pip install matplotlib
+
+Rôle
+----
+matplotlib est la bibliothèque de référence pour créer des graphiques en Python
+:courbes, barres, camemberts, histogrammes, etc.
+
+Modules utilisés dans le projet
+-------------------------------
+
+    import matplotlib.pyplot as plt          → interface principale des graphiques
+    import matplotlib.dates as mdates        → formatage des axes en dates
+
+Utilisation par fichier
+-----------------------
+
+    main.py
+        plt.show()                    Affiche le graphique à l'écran
+
+    visualization/graphs.py
+        plt.subplots()                Crée une figure et un axe
+        ax.plot()                     Trace une courbe (usure, production…)
+        ax.bar()                      Trace un diagramme en barres
+        ax.pie()                      Trace un camembert (stock)
+        ax.set_title()                Définit le titre
+        ax.set_xlabel() / set_ylabel() Définit les libellés des axes
+        ax.legend()                   Affiche la légende
+        ax.grid()                     Ajoute une grille
+        fig.tight_layout()            Ajuste la mise en page
+        fig.savefig()                 Sauvegarde en PNG (via sauvegarder())
+
+        mdates.DateFormatter("%Y-%m") Formate l'axe X en année-mois
+        mdates.MonthLocator()         Place un repère par mois
+        fig.autofmt_xdate()           Incline les labels de dates
+
+Graphiques produits par matplotlib dans le projet :
+    - Courbe d'usure (Runge-Kutta vs solution exacte)
+    - Production par machine (barres)
+    - Production mensuelle (courbe)
+    - Commandes mensuelles (courbe)
+    - Maintenances par type et par mois
+    - Répartition du stock (camembert)
+    - Comparaison d'usure entre machines
+    - Écart commandes / production
+
+Pourquoi matplotlib ?
+---------------------
+    - Standard en visualisation scientifique Python
+    - Intégration native avec numpy
+    - Export facile en PNG pour les rapports
+
+
+================================================================================
+3. BIBLIOTHÈQUE EXTERNE — PRÉVUE MAIS PAS ENCORE UTILISÉE
+================================================================================
+
+--------------------------------------------------------------------------------
+3.1. customtkinter
+--------------------------------------------------------------------------------
+
+Site officiel : https://github.com/TomSchimansky/CustomTkinter
+Installé via : pip install customtkinter
+
+Rôle
+----
+customtkinter est une extension moderne de tkinter pour créer des interfaces
+graphiques (fenêtres, boutons, tableaux de bord) avec un style contemporain.
+
+Statut dans le projet
+---------------------
+    Présente dans requirements.txt pour le futur module ui/ (dashboard,
+    pages de simulation, etc.) décrit dans structure.md.
+
+    Non importée dans le code actuel : l'interface graphique n'est pas encore
+    implémentée. Le projet s'exécute pour l'instant en ligne de commande via
+    main.py et matplotlib.
+
+
+================================================================================
+4. BIBLIOTHÈQUES STANDARD PYTHON (stdlib)
+================================================================================
+
+Ces modules sont inclus avec Python. Aucune installation supplémentaire.
+
+--------------------------------------------------------------------------------
+4.1. argparse
+--------------------------------------------------------------------------------
+Fichier : main.py
+
+Rôle : Gérer les arguments en ligne de commande.
+
+Exemple :
+    python main.py --save
+
+    parser = argparse.ArgumentParser(...)
+    parser.add_argument("-s", "--save", ...)   Active la sauvegarde du graphique
+
+
+--------------------------------------------------------------------------------
+4.2. pathlib
+--------------------------------------------------------------------------------
+Fichiers : main.py, data_loader.py, graphs.py
+
+Rôle : Manipuler les chemins de fichiers de façon portable (Windows, Linux…).
+
+Exemples :
+    Path("data") / "machines.csv"              Construit un chemin
+    chemin.parent.mkdir(parents=True, exist_ok=True)  Crée le dossier output/
+    fig.savefig(chemin)                        Sauvegarde le graphique
+
+
+--------------------------------------------------------------------------------
+4.3. datetime
+--------------------------------------------------------------------------------
+Fichiers : statistics.py, graphs.py, scripts/generate_data.py
+
+Rôle : Travailler avec des dates et des durées.
+
+Exemples :
+    datetime.strptime("2026-01-15", "%Y-%m-%d")   Chaîne → date
+    date_debut + timedelta(days=30)               Ajouter 30 jours
+    datetime.combine(date, time)                  Date pour matplotlib
+
+
+--------------------------------------------------------------------------------
+4.4. collections.defaultdict
+--------------------------------------------------------------------------------
+Fichier : statistics.py
+
+Rôle : Dictionnaire qui initialise automatiquement une valeur par défaut (0)
+lors de l'agrégation de données.
+
+Exemple :
+    totaux = defaultdict(int)
+    totaux[production.date] += production.quantite_produit
+    # Pas besoin de vérifier si la clé existe déjà
+
+
+--------------------------------------------------------------------------------
+4.5. math
+--------------------------------------------------------------------------------
+Fichier : services/simulator.py
+
+Rôle : Fonctions mathématiques (exponentielle, logarithme, etc.).
+
+Exemple :
+    math.exp(beta * temps)    Utilisé dans la solution exacte de l'équation
+                              différentielle d'usure
+
+
+--------------------------------------------------------------------------------
+4.6. csv et random (script utilitaire)
+--------------------------------------------------------------------------------
+Fichier : scripts/generate_data.py
+
+Rôle :
+    csv    → Écriture des fichiers CSV générés
+    random → Génération de données aléatoires réalistes pour les tests
+
+Note : Ce script sert à regénérer les données du dossier data/. Il n'est pas
+utilisé lors de l'exécution normale de main.py.
+
+
+================================================================================
+5. DÉPENDANCES INDIRECTES (dans requirements.txt)
+================================================================================
+
+Ces paquets sont installés automatiquement car ils sont requis par pandas,
+matplotlib ou customtkinter. Le projet ne les importe pas directement.
+
+    ┌────────────────────┬──────────────────────────────────────────────┐
+    │ Paquet             │ Requis par                                   │
+    ├────────────────────┼──────────────────────────────────────────────┤
+    │ contourpy          │ matplotlib (contours de graphiques)          │
+    │ cycler             │ matplotlib (cycles de couleurs)              │
+    │ fonttools          │ matplotlib (polices des graphiques)          │
+    │ kiwisolver         │ matplotlib (mise en page)                    │
+    │ pillow (PIL)       │ matplotlib (images), customtkinter           │
+    │ pyparsing          │ matplotlib (grammaire de style)              │
+    │ packaging          │ gestion des versions de paquets              │
+    │ python-dateutil    │ pandas (parsing avancé des dates)            │
+    │ six                │ compatibilité Python 2/3 (dépendance legacy) │
+    │ tzdata             │ pandas (fuseaux horaires)                    │
+    │ darkdetect         │ customtkinter (thème clair/sombre)           │
+    └────────────────────┴──────────────────────────────────────────────┘
+
+Il n'est en général pas nécessaire de les importer ou de les configurer
+manuellement.
+
+
+================================================================================
+6. OÙ CHAQUE BIBLIOTHÈQUE INTERVIENT — SCHÉMA
+================================================================================
+
+    Fichiers CSV
+         │
+         ▼
+    ┌─────────┐
+    │ pandas  │  data_loader.py — lecture des données
+    └────┬────┘
+         │
+         ▼
+    ┌─────────────┐
+    │ stdlib      │  statistics.py — datetime, defaultdict
+    │ (datetime,  │
+    │ collections)│
+    └────┬────────┘
+         │
+         ├──────────────────────┐
+         ▼                      ▼
+    ┌─────────┐           ┌─────────────┐
+    │ numpy   │           │ math        │  simulator.py — simulation Runge-Kutta
+    │ math    │           └──────┬──────┘
+    └────┬────┘                  │
+         │                       │
+         └───────────┬───────────┘
+                     ▼
+              ┌─────────────┐
+              │ matplotlib  │  graphs.py — tous les graphiques
+              │ (pyplot,    │  main.py   — affichage (plt.show)
+              │  dates)     │
+              └─────────────┘
+
+
+================================================================================
+7. EXEMPLES CONCRETS D'UTILISATION
+================================================================================
+
+7.1. Lire un CSV avec pandas
+-----------------------------
+    import pandas as pd
+
+    df = pd.read_csv("data/production.csv")
+    print(df.head())          # Affiche les 5 premières lignes
+    print(df.columns)         # Noms des colonnes
+    print(len(df))            # Nombre de lignes
+
+
+7.2. Créer un graphique avec matplotlib
+--------------------------------------
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.plot([1, 2, 3], [10, 20, 15])
+    ax.set_title("Mon graphique")
+    ax.set_xlabel("X")
+    ax.set_ylabel("Y")
+    plt.show()
+
+
+7.3. Formater un axe en dates
+------------------------------
+    import matplotlib.dates as mdates
+
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+    ax.xaxis.set_major_locator(mdates.MonthLocator())
+
+
+7.4. Générer des points avec numpy
+-----------------------------------
+    import numpy as np
+
+    x = np.linspace(0, 10, 100)    # 100 points entre 0 et 10
+    y = np.exp(x)                    # exponentielle sur ces points
+
+
+7.5. Lancer le projet avec argparse
+------------------------------------
+    python main.py           # Affiche le graphique
+    python main.py -s        # Sauvegarde dans output/graphs/
+    python main.py --save    # Même chose avec le nom long
+
+
+================================================================================
+8. INSTALLATION ET ENVIRONNEMENT VIRTUEL
+================================================================================
+
+Le projet utilise un environnement virtuel Python (dossier env/) pour isoler
+les dépendances.
+
+Créer et activer l'environnement :
+
+    Windows :
+        python -m venv env
+        env\Scripts\activate
+
+    Linux / macOS :
+        python -m venv env
+        source env/bin/activate
+
+Installer les bibliothèques :
+
+    pip install -r requirements.txt
+
+Vérifier les versions installées :
+
+    pip list
+
+
+================================================================================
+9. RÉSUMÉ RAPIDE
+================================================================================
+
+    Bibliothèque      Utilisée ?    Fichier principal        But
+    ─────────────────────────────────────────────────────────────────
+    pandas            Oui           data_loader.py           Lire les CSV
+    numpy             Oui           simulator.py             Points numériques
+    matplotlib        Oui           graphs.py, main.py       Graphiques
+    customtkinter     Non (futur)   ui/ (à venir)            Interface graphique
+    argparse          Oui           main.py                  Arguments CLI
+    pathlib           Oui           plusieurs                Chemins fichiers
+    datetime          Oui           statistics, graphs       Dates réelles
+    collections       Oui           statistics.py            Agrégations
+    math              Oui           simulator.py             Solution exacte
+    csv / random      Script        generate_data.py         Génération CSV
+
+
+================================================================================
+Fin du document
+================================================================================
+

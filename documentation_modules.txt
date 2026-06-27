@@ -1,0 +1,329 @@
+================================================================================
+  PROJET USINE PLASTIQUE — RÔLE DE main.py, services/ ET visualization/
+================================================================================
+
+Ce document décrit le rôle de chaque couche principale du projet et de ses
+modules. L'architecture suit une séparation claire des responsabilités :
+
+    données (CSV)  →  services  →  visualization  →  main.py (lancement)
+
+
+================================================================================
+1. main.py — POINT D'ENTRÉE DE L'APPLICATION
+================================================================================
+
+Rôle général
+------------
+main.py est le fichier lancé par l'utilisateur. Il orchestre le flux complet :
+chargement des données, calculs, génération du graphique et affichage ou
+sauvegarde du résultat.
+
+Il ne contient pas de logique métier complexe : il connecte les modules entre
+eux et gère les options en ligne de commande.
+
+Étapes exécutées
+----------------
+1. Analyse des arguments (--save pour sauvegarder le graphique)
+2. Chargement de toutes les données via DataLoader().load_all()
+3. Création de l'objet Statistics avec les données chargées
+4. Création de l'objet Graphs (statistiques + simulateur)
+5. Sélection de la première machine et calcul des paramètres d'usure
+6. Génération de la courbe d'approximation de l'usure (Runge-Kutta)
+7. Affichage à l'écran (plt.show) ou sauvegarde dans output/graphs/
+
+Commandes
+---------
+    python main.py           → affiche le graphique
+    python main.py --save    → sauvegarde approximation_usure.png
+
+Dépendances
+-----------
+    services   : DataLoader, Statistics, Simulator
+    visualization : Graphs
+    matplotlib : affichage et sauvegarde des figures
+
+
+================================================================================
+2. services/ — COUCHE DE TRAITEMENT ET LOGIQUE MÉTIER
+================================================================================
+
+Rôle général
+------------
+Le dossier services/ regroupe toute la logique de traitement des données :
+lecture des CSV, calculs statistiques et simulation numérique de l'usure des
+machines. Il fait le lien entre les modèles (models/) et la visualisation.
+
+Fichier __init__.py
+-------------------
+Expose les trois classes principales du package :
+    - DataLoader
+    - Simulator
+    - Statistics
+
+Permet d'importer simplement : from services import DataLoader, Statistics, Simulator
+
+
+--------------------------------------------------------------------------------
+2.1. data_loader.py — DataLoader
+--------------------------------------------------------------------------------
+
+Rôle
+----
+Lire les fichiers CSV du dossier data/ et les transformer en objets Python
+(instances des classes du dossier models/).
+
+Responsabilités
+---------------
+- Lire chaque fichier CSV avec pandas
+- Convertir chaque ligne en objet métier (Machine, Production, etc.)
+- Fournir une méthode load_all() qui retourne un dictionnaire complet
+- Permettre la recherche d'une machine par son identifiant
+
+Fichiers CSV chargés
+--------------------
+    machines.csv      → liste de Machine
+    production.csv    → liste de Production
+    maintenance.csv   → liste de Maintenance
+    stock.csv         → liste de Stock
+    operateurs.csv    → liste de Operateur
+    produits.csv      → liste de Produit
+    commandes.csv     → liste de Commande
+
+Méthodes principales
+--------------------
+    load_machines()       Charge les machines
+    load_productions()    Charge l'historique de production
+    load_maintenances()   Charge les interventions de maintenance
+    load_stock()          Charge les articles en stock
+    load_produits()       Charge le catalogue produits
+    load_operateurs()     Charge les opérateurs
+    load_commandes()      Charge les commandes clients
+    load_all()            Charge tout et retourne un dict
+    get_machine_by_id()   Retrouve une machine par id
+
+
+--------------------------------------------------------------------------------
+2.2. statistics.py — Statistics
+--------------------------------------------------------------------------------
+
+Rôle
+----
+Analyser et agréger les données chargées. Calcule des indicateurs, des totaux,
+des moyennes et des regroupements par date, machine, produit, etc.
+
+C'est la couche d'analyse descriptive : elle répond aux questions du type
+« combien », « quand », « pour quelle machine », « sur quelle période ».
+
+Données en entrée
+-----------------
+Reçoit les listes d'objets (machines, productions, maintenances, stock,
+commandes, produits, opérateurs) fournies par DataLoader.
+
+Gestion du temps et des périodes
+---------------------------------
+    dates_periode()              Première et dernière date (prod, commandes, maint.)
+    nb_jours_periode()           Nombre de jours sur la période globale
+    dates_periode_machine()      Période d'activité d'une machine
+    nb_jours_machine()           Durée d'activité d'une machine
+    cadence_journaliere_machine() Moyenne de pièces produites par jour
+    coefficients_usure_journaliers() Ajuste alpha/beta à l'échelle journalière
+
+Agrégations temporelles
+-----------------------
+    production_par_date()        Production totale par jour
+    production_par_mois()        Production totale par mois
+    production_par_date_machine() Production d'une machine par jour
+    commandes_par_date()         Commandes par jour
+    commandes_par_mois()         Commandes par mois
+    maintenances_par_mois()      Nombre de maintenances par mois
+
+Agrégations par entité
+----------------------
+    production_totale_par_machine()   Total produit par machine
+    production_moyenne_par_machine()  Moyenne par enregistrement
+    production_par_produit()          Total par produit
+    maintenances_par_machine()        Nombre par machine
+    maintenances_par_type()           Nombre par type d'intervention
+    stock_par_type()                  Quantité de stock par type d'article
+    commandes_par_produit()           Total commandé par produit
+
+Analyses croisées
+-----------------
+    ecart_commande_production()  Différence commandes − production par produit
+    usure_moyenne_par_type_machine() Usure moyenne par type de machine
+    resume_global()              Synthèse (totaux, effectifs, moyennes)
+
+
+--------------------------------------------------------------------------------
+2.3. simulator.py — Simulator
+--------------------------------------------------------------------------------
+
+Rôle
+----
+Simuler l'évolution de l'usure des machines à l'aide d'une équation
+différentielle et de la méthode de Runge-Kutta (Runge-Kutta).
+
+Modèle mathématique
+-------------------
+    dU/dt = alpha × cadence + beta × U
+
+    U       = taux d'usure de la machine
+    cadence = débit de production (pièces/jour, issu des données ou capacité)
+    alpha   = coefficient lié à la production
+    beta    = coefficient d'amplification de l'usure
+
+Dépendance
+----------
+Utilise la classe RungeKutta du module algorithms/Rungekutta.py pour l'intégration
+numérique.
+
+Méthodes principales
+--------------------
+    simuler_usure_finale()       Usure à la fin de la période simulée
+    simuler_evolution_usure()    Courbe (temps, usure) par Runge-Kutta
+    usure_exacte()               Solution analytique de l'équation différentielle
+    evolution_usure_exacte()     Courbe exacte sur la période
+    erreur_approximation()       Écart entre Runge-Kutta et solution exacte
+    comparer_machines()          Compare l'usure finale de plusieurs machines
+
+Paramètre pas
+-------------
+    self.pas = pas de temps du Runge-Kutta (en jours lorsque la simulation utilise
+    les dates réelles des données).
+
+
+================================================================================
+3. visualization/ — COUCHE DE GRAPHIQUES
+================================================================================
+
+Rôle général
+------------
+Le dossier visualization/ transforme les résultats de Statistics et Simulator
+en graphiques matplotlib. Il ne modifie pas les données : il les affiche.
+
+Fichier __init__.py
+-------------------
+Expose la classe Graphs : from visualization import Graphs
+
+
+--------------------------------------------------------------------------------
+3.1. graphs.py — Graphs
+--------------------------------------------------------------------------------
+
+Rôle
+----
+Créer, formater et sauvegarder tous les graphiques du projet. Utilise les
+vraies dates des CSV sur les axes temporels.
+
+Constructeur
+------------
+    Graphs(statistics, simulator=None)
+    - statistics : objet Statistics (données analysées)
+    - simulator  : objet Simulator (simulation d'usure), créé par défaut si absent
+
+Méthodes utilitaires internes
+------------------------------
+    _nom_machine()              Nom lisible d'une machine
+    _nom_produit()              Nom lisible d'un produit
+    _dates_depuis_jours()       Convertit des jours en dates calendaires
+    _cles_mois_en_dates()       Convertit "2026-01" en objet date
+    _config_axe_dates()         Formate l'axe X en mois (YYYY-MM)
+    _parametres_usure_machine() Calcule période, cadence, alpha, beta, pas
+
+Graphiques disponibles
+----------------------
+
+    courbe_approximation_usure(machine)
+        Courbe d'usure d'une machine : solution exacte vs approximation Runge-Kutta.
+        Axe X : dates réelles. Axe Y : taux d'usure.
+        Utilise la cadence et la période issues des données CSV.
+
+    courbe_usure(machine)
+        Alias de courbe_approximation_usure().
+
+    production_par_machine()
+        Diagramme en barres : production totale par machine sur la période.
+
+    production_par_date()
+        Courbe de production mensuelle dans le temps.
+
+    commandes_par_date()
+        Courbe des commandes mensuelles.
+
+    maintenances_par_type()
+        Barres : nombre d'interventions par type (inspection, réparation…).
+
+    maintenances_par_mois()
+        Barres : nombre de maintenances par mois.
+
+    stock_par_type()
+        Camembert : répartition du stock par type d'article.
+
+    comparer_usure_machines(machines)
+        Barres : usure simulée de chaque machine à la fin de la période.
+
+    ecart_commande_production()
+        Barres : écart entre commandes et production par produit.
+
+    sauvegarder(fig, chemin)
+        Enregistre un graphique en fichier PNG.
+
+    afficher(fig)
+        Affiche un graphique à l'écran.
+
+
+================================================================================
+4. FLUX DE DONNÉES — VUE D'ENSEMBLE
+================================================================================
+
+    ┌─────────────┐
+    │  data/*.csv │
+    └──────┬──────┘
+           │
+           ▼
+    ┌─────────────┐
+    │  DataLoader │  Lecture et conversion en objets models/
+    └──────┬──────┘
+           │
+           ▼
+    ┌─────────────┐
+    │ Statistics  │  Agrégations, périodes, cadences, indicateurs
+    └──────┬──────┘
+           │
+           ├──────────────────┐
+           ▼                  ▼
+    ┌─────────────┐    ┌─────────────┐
+    │  Simulator  │    │    Graphs   │  Graphiques matplotlib
+    │    (Runge-Kutta)    │───▶│             │
+    └─────────────┘    └──────┬──────┘
+                              │
+                              ▼
+                       ┌─────────────┐
+                       │   main.py   │  Affichage ou sauvegarde
+                       └─────────────┘
+
+
+================================================================================
+5. RÉSUMÉ PAR COUCHE
+================================================================================
+
+    main.py
+        Orchestration, arguments CLI, lancement du programme.
+
+    services/data_loader.py
+        Entrée des données : CSV → objets Python.
+
+    services/statistics.py
+        Analyse descriptive : totaux, moyennes, périodes, agrégations.
+
+    services/simulator.py
+        Simulation numérique : évolution de l'usure (équation différentielle).
+
+    visualization/graphs.py
+        Sortie visuelle : courbes, barres, camemberts à partir des services.
+
+
+================================================================================
+Fin du document
+================================================================================
+

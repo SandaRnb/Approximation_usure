@@ -1,0 +1,13 @@
+id_stock,nom_article,type_article,quantite
+1,Vis_injection,Mecanique,250
+2,Courroie_transmission,Mecanique,45
+3,Filtre_hydraulique,Hydraulique,30
+4,Joint_torique,Hydraulique,180
+5,Resistance_chauffante,Electrique,60
+6,Moteur_step,Mecanique,12
+7,Lubrifiant_industriel,Consommable,85
+8,Granules_PVC,Matiere_premiere,500
+9,Granules_PEHD,Matiere_premiere,400
+10,Additifs_Plastique,Matiere_premiere,200
+11,Roulement_6205,Mecanique,38
+12,Capteur_temperature,Electrique,22

@@ -1,0 +1,348 @@
+================================================================================
+        PROJET USINE PLASTIQUE — MODÈLE CONCEPTUEL DE DONNÉES (MCD)
+================================================================================
+
+Document de référence pour le modèle conceptuel du projet.
+Période des données : janvier → juin 2026.
+
+
+================================================================================
+1. VUE D'ENSEMBLE
+================================================================================
+
+Le MCD modélise une usine de production plastique avec :
+
+    • 7 entités fortes : OPERATEUR, MACHINE, PRODUCTION, PRODUIT, COMMANDE,
+                         MAINTENANCE, STOCK
+    • 3 associations : REALISER, STOCKER_DANS, COMPOSER
+    • 6 relations métier : Piloter, Réaliser, Subir, Stocker_Dans, Générer,
+                           Composer
+
+Le stock de pièces de rechange est relié aux machines via l'association
+Stocker_Dans (pièces utilisées ou réservées par machine).
+
+
+================================================================================
+2. SCHÉMA TEXTUEL DU MCD — ENTITÉS & ASSOCIATIONS
+================================================================================
+
+OPERATEUR (0,N) ─── [Piloter] ─── (1,1) MACHINE
+    Un opérateur peut piloter plusieurs machines.
+    Une machine est pilotée par un seul opérateur à la fois.
+
+MACHINE (1,N) ─── [Réaliser] ─── (0,N) PRODUCTION
+    Une machine participe à plusieurs productions.
+    Une production peut mobiliser plusieurs machines.
+
+MACHINE (1,N) ─── [Subir] ─── (1,1) MAINTENANCE
+    Une machine peut avoir plusieurs maintenances.
+    Une maintenance concerne une seule machine.
+
+MACHINE (0,N) ─── [Stocker_Dans] ─── (0,N) STOCK
+    Une machine peut utiliser plusieurs pièces en stock.
+    Une pièce en stock peut être liée à plusieurs machines.
+    (Pièces de rechange, composants, matières consommables.)
+
+PRODUCTION (1,1) ─── [Générer] ─── (0,N) PRODUIT
+    Une production génère un seul type de produit.
+    Un produit peut être issu de plusieurs sessions de production.
+
+PRODUIT (0,N) ─── [Composer] ─── (1,N) COMMANDE
+    Un produit peut être présent dans plusieurs commandes.
+    Une commande contient un ou plusieurs produits.
+
+
+================================================================================
+3. DIAGRAMME MCD (NOTATION TEXTUELLE)
+================================================================================
+
+                              ┌──────────────────┐
+                              │    OPERATEUR     │
+                              ├──────────────────┤
+                              │ # id_operateur   │
+                              │   nom            │
+                              │   poste          │
+                              └────────┬─────────┘
+                                       │
+                              Piloter  │  (0,N) ──────── (1,1)
+                                       │
+    ┌──────────────────┐               │               ┌──────────────────┐
+    │      STOCK       │               ▼               │   MAINTENANCE    │
+    ├──────────────────┤      ┌──────────────────┐    ├──────────────────┤
+    │ # id_stock       │      │     MACHINE      │    │ # id_maintenance │
+    │   nom_article    │      ├──────────────────┤    │   date           │
+    │   type_article   │◄────►│ # id_machine     │◄───│   type_interv.   │
+    │   quantite       │      │   nom_machine    │    └──────────────────┘
+    └──────────────────┘      │   type_machine   │           Subir
+           ▲                  │   capacite_prod. │         (1,N — 1,1)
+           │                  │   taux_usure     │
+    Stocker_Dans              │   alpha, beta    │
+    (0,N — 0,N)               │   id_operateur   │
+           │                  └────────┬─────────┘
+           │                           │
+           │                  Réaliser│ (1,N — 0,N)
+           │                           │
+           │                  ┌────────▼─────────┐         Générer
+           │                  │    PRODUCTION    │──────── (1,1 — 0,N)
+           │                  ├──────────────────┤         │
+           │                  │ # id_production  │         │
+           │                  │   date           │         ▼
+           │                  │   quantite_prod. │  ┌──────────────────┐
+           │                  │   id_produit     │──►     PRODUIT       │
+           │                  └──────────────────┘  ├──────────────────┤
+           │                                        │ # id_produit     │
+           │                                        │   nom_produit    │
+           │                                        │   type_produit   │
+           │                                        └────────┬─────────┘
+           │                                                 │
+           │                                        Composer │ (0,N — 1,N)
+           │                                                 │
+           │                                        ┌────────▼─────────┐
+           │                                        │    COMMANDE      │
+           │                                        ├──────────────────┤
+           │                                        │ # id_commande    │
+           │                                        │   date           │
+           │                                        └──────────────────┘
+           │
+    [Association STOCKER_DANS : quantite_reservee par liaison machine/pièce]
+
+
+================================================================================
+4. LES 7 ENTITÉS — ATTRIBUTS
+================================================================================
+
+    ┌─────────────┬────────────────────────────────────────────────────────┐
+    │ Entité      │ Attributs                                              │
+    ├─────────────┼────────────────────────────────────────────────────────┤
+    │ OPERATEUR   │ id_operateur*, nom, poste                              │
+    │ MACHINE     │ id_machine*, nom_machine, type_machine,                │
+    │             │ capacite_production, taux_usure, alpha, beta,          │
+    │             │ id_operateur (→ OPERATEUR)                             │
+    │ PRODUCTION  │ id_production*, date, quantite_produit,                 │
+    │             │ id_produit (→ PRODUIT)                                 │
+    │ PRODUIT     │ id_produit*, nom_produit, type_produit                 │
+    │ COMMANDE    │ id_commande*, date                                     │
+    │ MAINTENANCE │ id_maintenance*, date, type_intervention,              │
+    │             │ id_machine (→ MACHINE)                                 │
+    │ STOCK       │ id_stock*, nom_article, type_article, quantite         │
+    └─────────────┴────────────────────────────────────────────────────────┘
+
+    * = identifiant (clé primaire)
+
+
+================================================================================
+5. LES 3 ASSOCIATIONS — ATTRIBUTS
+================================================================================
+
+    ┌──────────────┬───────────────────────────────────────────────────────┐
+    │ Association  │ Attributs + entités liées                             │
+    ├──────────────┼───────────────────────────────────────────────────────┤
+    │ REALISER     │ id_realisation*, id_production, id_machine            │
+    │              │ Lie MACHINE ↔ PRODUCTION (relation Réaliser)        │
+    ├──────────────┼───────────────────────────────────────────────────────┤
+    │ STOCKER_DANS │ id_liaison*, id_machine, id_stock, quantite_reservee │
+    │              │ Lie MACHINE ↔ STOCK (relation Stocker_Dans)           │
+    ├──────────────┼───────────────────────────────────────────────────────┤
+    │ COMPOSER     │ id_ligne*, id_commande, id_produit, quantite        │
+    │              │ Lie PRODUIT ↔ COMMANDE (relation Composer)          │
+    └──────────────┴───────────────────────────────────────────────────────┘
+
+
+================================================================================
+6. DÉTAIL DES RELATIONS ET CARDINALITÉS
+================================================================================
+
+6.1. Piloter — OPERATEUR ↔ MACHINE
+----------------------------------
+    Cardinalité : OPERATEUR (0,N) — MACHINE (1,1)
+
+    Sens :
+        • Côté OPERATEUR : un opérateur pilote 0 à N machines
+        • Côté MACHINE   : chaque machine a exactement 1 opérateur responsable
+
+    Implémentation :
+        • Clé étrangère id_operateur dans MACHINE
+        • Fichier : machines.csv
+
+    Exemple dans les données :
+        • Jean Dupont (opérateur 1) pilote Presse A et Presse B
+        • Maria Lopez (opérateur 2) pilote la Coupeuse
+
+
+6.2. Réaliser — MACHINE ↔ PRODUCTION
+------------------------------------
+    Cardinalité : MACHINE (1,N) — PRODUCTION (0,N)
+
+    Sens :
+        • Côté MACHINE     : une machine intervient dans 1 à N productions
+        • Côté PRODUCTION  : une production mobilise 0 à N machines
+
+    Implémentation :
+        • Table d'association REALISER (N,N)
+        • Fichier : realiser.csv
+
+    Exemple dans les données :
+        • Production n°1 → machine 2
+        • Certaines productions mobilisent 2 machines (assemblage + emballage)
+
+
+6.3. Subir — MACHINE ↔ MAINTENANCE
+----------------------------------
+    Cardinalité : MACHINE (1,N) — MAINTENANCE (1,1)
+
+    Sens :
+        • Côté MACHINE      : une machine subit 0 à N maintenances
+        • Côté MAINTENANCE  : une maintenance concerne 1 seule machine
+
+    Implémentation :
+        • Clé étrangère id_machine dans MAINTENANCE
+        • Fichier : maintenance.csv
+
+    Types d'intervention :
+        inspection, nettoyage, revision, reparation, remplacement_piece
+
+
+6.4. Stocker_Dans — MACHINE ↔ STOCK
+-----------------------------------
+    Cardinalité : MACHINE (0,N) — STOCK (0,N)
+
+    Sens :
+        • Côté MACHINE : une machine utilise 0 à N pièces du stock
+        • Côté STOCK   : une pièce peut être liée à 0 à N machines
+
+    Implémentation :
+        • Table d'association STOCKER_DANS avec quantite_reservee
+        • Fichier : stocker_dans.csv
+
+    Exemple dans les données :
+        • Machine 1 (Presse A) → Vis injection, Joint torique, Lubrifiant
+        • Machine 6 (Extrudeuse) → Granules PEHD, Granules PVC, Filtre hydraulique
+
+
+6.5. Générer — PRODUCTION ↔ PRODUIT
+-----------------------------------
+    Cardinalité : PRODUCTION (1,1) — PRODUIT (0,N)
+
+    Sens :
+        • Côté PRODUCTION : chaque production génère exactement 1 produit
+        • Côté PRODUIT    : un produit peut résulter de 0 à N productions
+
+    Implémentation :
+        • Clé étrangère id_produit dans PRODUCTION
+        • Fichier : production.csv
+
+
+6.6. Composer — PRODUIT ↔ COMMANDE
+----------------------------------
+    Cardinalité : PRODUIT (0,N) — COMMANDE (1,N)
+
+    Sens :
+        • Côté PRODUIT   : un produit peut figurer dans 0 à N commandes
+        • Côté COMMANDE  : une commande contient 1 à N produits
+
+    Implémentation :
+        • Table d'association COMPOSER avec quantite
+        • Fichiers : commandes.csv + composer.csv
+
+
+================================================================================
+7. TABLEAU RÉCAPITULATIF DES CARDINALITÉS
+================================================================================
+
+    Relation        De              Card.    Vers            Card.    Nature
+    ─────────────   ─────────────   ─────    ─────────────   ─────    ────────────
+    Piloter         OPERATEUR       0,N      MACHINE         1,1      1:N simple
+    Réaliser        MACHINE         1,N      PRODUCTION      0,N      N:N
+    Subir           MACHINE         1,N      MAINTENANCE     1,1      1:N simple
+    Stocker_Dans    MACHINE         0,N      STOCK           0,N      N:N
+    Générer         PRODUCTION      1,1      PRODUIT         0,N      N:1 simple
+    Composer        PRODUIT         0,N      COMMANDE        1,N      N:N
+
+
+================================================================================
+8. MLD — TRADUCTION RELATIONNELLE DU MCD
+================================================================================
+
+8.1. Tables entités (7)
+-----------------------
+
+    OPERATEUR       (id_operateur, nom, poste)
+    MACHINE         (id_machine, nom_machine, type_machine, capacite_production,
+                     taux_usure, alpha, beta, id_operateur → OPERATEUR)
+    PRODUIT         (id_produit, nom_produit, type_produit)
+    STOCK           (id_stock, nom_article, type_article, quantite)
+    PRODUCTION      (id_production, id_produit → PRODUIT, date, quantite_produit)
+    MAINTENANCE     (id_maintenance, id_machine → MACHINE, date, type_intervention)
+    COMMANDE        (id_commande, date)
+
+8.2. Tables d'association (3)
+-----------------------------
+
+    REALISER        (id_realisation, id_production → PRODUCTION,
+                     id_machine → MACHINE)
+
+    STOCKER_DANS    (id_liaison, id_machine → MACHINE, id_stock → STOCK,
+                     quantite_reservee)
+
+    COMPOSER        (id_ligne, id_commande → COMMANDE, id_produit → PRODUIT,
+                     quantite)
+
+8.3. Schéma relationnel
+-----------------------
+
+    OPERATEUR ──(1,N)── MACHINE ──(N,N via REALISER)── PRODUCTION ──(N,1)── PRODUIT
+                          │                                      │
+                          │                                      └──(N,N via COMPOSER)── COMMANDE
+                          │
+                          ├──(1,N)── MAINTENANCE
+                          │
+                          └──(N,N via STOCKER_DANS)── STOCK
+
+
+================================================================================
+9. FICHIERS CSV ET CLASSES PYTHON
+================================================================================
+
+    MCD                 Fichier CSV          Classe Python
+    ─────────────────   ─────────────────    ─────────────────
+    OPERATEUR           operateurs.csv       Operateur
+    MACHINE             machines.csv         Machine
+    PRODUIT             produits.csv         Produit
+    STOCK               stock.csv            Stock
+    PRODUCTION          production.csv       Production
+    MAINTENANCE         maintenance.csv      Maintenance
+    COMMANDE            commandes.csv        Commande
+    REALISER            realiser.csv         Realiser
+    STOCKER_DANS        stocker_dans.csv     StockerDans
+    COMPOSER            composer.csv         Composer
+
+
+================================================================================
+10. EXEMPLES CONCRETS TIRÉS DES DONNÉES
+================================================================================
+
+    Piloter
+        Opérateur 1 (Jean Dupont)  →  Machines 1 et 2
+        Opérateur 5 (Ahmed Benali) →  Machine 6
+
+    Réaliser
+        Production n°1, produit Bouteille_1L, quantité 57
+        → réalisée par la machine 2 (Presse B)
+
+    Stocker_Dans
+        Machine 1 → Stock 1 (Vis injection, 20 unités réservées)
+        Machine 1 → Stock 4 (Joint torique, 19 unités réservées)
+
+    Générer
+        Production n°1 → Produit 1 (Bouteille_1L)
+
+    Composer
+        Commande n°1 (2026-01-12) → Ligne 1 : Bidon 5L, 287 pièces
+
+    Subir
+        Machine 2 → Maintenance n°1 (2026-01-24, réparation)
+
+
+================================================================================
+Fin du document MCD
+================================================================================

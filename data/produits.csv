@@ -1,0 +1,6 @@
+id_produit,nom_produit,type_produit
+1,Bouteille_1L,Emballage
+2,Bidon_5L,Contenant
+3,Film_etirable,Emballage
+4,Bac_stockage,Contenant
+5,Tuyau_PVC,Produit_fini
